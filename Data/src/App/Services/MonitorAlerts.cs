@@ -25,6 +25,17 @@ public static class MonitorAlerts
 
     public static readonly string[] Keys = ["cpu", "mem", "disk"];
 
+    /// <summary>
+    /// Покрасневший раздел снова «в норме» только ниже порога на столько: значение, которое гуляет
+    /// около 90% (89 → 91 → 89), не звенит на каждом замере.
+    /// </summary>
+    private const double Back = 5;
+
+    /// <summary>Один и тот же сигнал не чаще: скачущая нагрузка (95 → 70 → 95) не звенит каждые 20 с.</summary>
+    private static readonly TimeSpan Quiet = TimeSpan.FromMinutes(5);
+
+    private static readonly Dictionary<string, DateTime> LastFired = new(StringComparer.Ordinal);
+
     /// <summary>Рамка гаснет через столько после первого действия человека.</summary>
     private static readonly TimeSpan FadeAfter = TimeSpan.FromSeconds(3);
 
@@ -97,6 +108,8 @@ public static class MonitorAlerts
         if (on)
         {
             list.Add(id);
+            // включили заново — ждут следующего покраснения, а не конца паузы от прошлого сигнала
+            LastFired.Remove(id);
         }
         else
         {
@@ -184,22 +197,27 @@ public static class MonitorAlerts
                 continue;
             }
 
-            var red = key switch
+            var (value, bad) = key switch
             {
-                "cpu" => now.Cpu >= CpuBad,
-                "mem" => now.MemTotal > 0 && now.MemUsed * 100.0 / now.MemTotal >= MemBad,
+                "cpu" => ((double?)now.Cpu, CpuBad),
+                "mem" => (now.MemTotal > 0 ? now.MemUsed * 100.0 / now.MemTotal : (double?)null, MemBad),
                 // как статус карточки: по самому заполненному записываемому разделу выбранного носителя
-                _ => MonitorDisks.Pick(server, feed.Info?.Disks)?.Worst is { } fs && fs.Pct >= DiskBad,
+                _ => (MonitorDisks.Pick(server, feed.Info?.Disks)?.Worst?.Pct, DiskBad),
             };
 
             var known = WasRed.TryGetValue(id, out var was);
+
+            // уже красный остаётся красным, пока не опустится ниже порога на Back
+            var red = value is { } v && v >= (known && was ? bad - Back : bad);
             WasRed[id] = red;
 
             // сигнал включён с прошлого запуска — первый замер после старта: уже красный раздел тоже показывается
             var startup = !known && AtStart.Remove(id);
 
-            if ((known && !was || startup) && red)
+            if ((known && !was || startup) && red
+                && !(LastFired.TryGetValue(id, out var last) && DateTime.UtcNow - last < Quiet))
             {
+                LastFired[id] = DateTime.UtcNow;
                 Fire(server, key, now, feed);
             }
         }

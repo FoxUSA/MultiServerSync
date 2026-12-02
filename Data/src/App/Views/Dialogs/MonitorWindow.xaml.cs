@@ -85,6 +85,22 @@ public partial class MonitorWindow : Wpf.Ui.Controls.FluentWindow
 
         ShowServer();
         View.Show(server, MonitorRanges.Parse(state.Range));
+        Pin(state.Pinned);
+    }
+
+    /// <summary>Булавка: окно поверх всех окон или обычное; подсказка — что сделает щелчок.</summary>
+    private void Pin(bool on)
+    {
+        Topmost = on;
+        PinButton.IsChecked = on;
+        PinButton.ToolTip = on ? "Окно поверх всех. Щелчок — обычное" : "Поверх всех окон";
+    }
+
+    private void OnPin(object sender, RoutedEventArgs e)
+    {
+        Pin(PinButton.IsChecked == true);
+        _state.Pinned = Topmost;
+        AppState.Current.SaveSettings();
     }
 
     /// <summary>
@@ -141,9 +157,10 @@ public partial class MonitorWindow : Wpf.Ui.Controls.FluentWindow
         window.Show();
         window.Activate();
 
-        // Windows не всегда отдаёт фокус фоновой программе — поверх всех на миг, и окно выше остальных
+        // Windows не всегда отдаёт фокус фоновой программе — поверх всех на миг, и окно выше остальных;
+        // окно с булавкой так и остаётся поверх
         window.Topmost = true;
-        window.Topmost = false;
+        window.Topmost = window._state.Pinned;
 
         window.View.Light(key);
     }
@@ -345,9 +362,10 @@ public partial class MonitorWindow : Wpf.Ui.Controls.FluentWindow
         Who.MaxWidth = Math.Max(Who.FirstWidth, Bar.ActualWidth - CaptionButtons - HeadChrome());
     }
 
-    /// <summary>Всё в шапке, кроме кусков подписи: отступ, поля и рамка подписи, значок, стрелка, «+».</summary>
+    /// <summary>Всё в шапке, кроме кусков подписи: отступ, поля и рамка подписи, значок, стрелка, «+», булавка.</summary>
     private double HeadChrome() =>
-        Head.Margin.Left + 10 + 10 + 2 + ServerIcon.Width + 8 + 10 + 12 + MoreButton.Margin.Left + MoreButton.Width + 1;
+        Head.Margin.Left + 10 + 10 + 2 + ServerIcon.Width + 8 + 10 + 12 + MoreButton.Margin.Left + MoreButton.Width
+        + PinButton.Margin.Left + PinButton.Width + 1;
 
     /// <summary>
     /// Наименьший размер окна: шапка с именем сервера целиком, «+» и кнопки окна; ниже — то, что нужно карточкам

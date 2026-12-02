@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Interop;
+using MultiServerSync.Core;
 
 namespace MultiServerSync.Services;
 
@@ -358,8 +359,8 @@ public static class ClipboardText
     /// <summary>Файл с логом, что сейчас лежит в буфере: живёт, пока буфер не сменился.</summary>
     private static string? _logFile;
 
-    /// <summary>Папка временных файлов логов — во временной папке Windows, не в UserData.</summary>
-    private static string LogDir => Path.Combine(Path.GetTempPath(), "MultiServerSync", "clipboard");
+    /// <summary>Папка временных файлов логов — UserData\temp, как всё, что пишет программа.</summary>
+    private static string LogDir => Path.Combine(AppPaths.TempDir, "clipboard");
 
     /// <summary>
     /// Длинный лог автокопии — файлом (галочка «*.txt»): в чат он вставляется вложением целиком и

@@ -27,6 +27,18 @@ public static class FinishSound
     private static bool _owed;
     private static System.Windows.Threading.DispatcherTimer? _timer;
 
+    /// <summary>Прогоны, чьё следующее окончание звучать не должно: за копированием идут команды — звук один, в их конце.</summary>
+    private static readonly HashSet<OperationBatch> Skips = [];
+
+    /// <summary>Следующее окончание этого прогона — без звука (вызывать до NotifyFinished, из любого потока).</summary>
+    public static void SkipNext(OperationBatch batch)
+    {
+        lock (Skips)
+        {
+            Skips.Add(batch);
+        }
+    }
+
     public static void OnFinished(OperationBatch batch)
     {
         // плеер и таймер живут в потоке окна, а прогон мог закончиться в фоне
@@ -34,6 +46,15 @@ public static class FinishSound
         {
             dispatcher.BeginInvoke(new Action(() => OnFinished(batch)));
             return;
+        }
+
+        lock (Skips)
+        {
+            if (Skips.Remove(batch))
+            {
+                AppLog.Debug("Звук: копирование закончилось — звук в конце команд после него.");
+                return;
+            }
         }
 
         // только прогоны вкладок, не служебные

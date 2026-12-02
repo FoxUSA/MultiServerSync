@@ -28,6 +28,8 @@
     <Style x:Key="WorkspaceTabStyle" TargetType="ListBoxItem">
       <!--  цвет рамки выбранного ярлыка: у вкладок — акцент, у наборов серверов свой  -->
       <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+      <!--  выбранный ярлык и так в рамке: рамка фокуса клавиатуры поверх не нужна  -->
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="Margin" Value="0,2,4,2" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="VerticalAlignment" Value="Top" />
@@ -651,7 +653,7 @@
       <controls:SplitTabsPanel RowHeight="45" />
     </ItemsPanelTemplate>
 
-    <!--  ярлык вкладки: название. Пока идёт работа, на его месте — статус; кончилась — снова название.
+    <!--  ярлык вкладки: название. Пока идёт работа, на его месте статус и название по очереди; кончилась — снова название.
           Счётчиков нет — они в подсказке. Карандаша нет — места мало, переименование двойным щелчком  -->
     <DataTemplate x:Key="CompactTabTemplate">
       <Grid
@@ -665,16 +667,22 @@
         </Grid.RowDefinitions>
         <!--  название не обрезается никогда: переносится на вторую строку, а не влезло и так —
               ужимается шрифтом. Слово длиннее ярлыка не рвётся, а тоже ужимает  -->
-        <StackPanel
+        <!--  название и статус лежат друг на друге, а не столбиком: пока идёт работа, видны оба
+              и сменяют друг друга растворением (TitleSwap) — ярлык при этом не дёргается  -->
+        <Grid
           x:Name="Texts"
           Grid.RowSpan="2"
           Margin="20,0,20,0"
           VerticalAlignment="Center">
-          <controls:FitTextBlock x:Name="TitleBox" Text="{Binding Title}" />
-          <!--  одна строка статуса вместо названия, пока идёт работа: ошибки — «Ошибок N», иначе ход  -->
+          <controls:FitTextBlock
+            x:Name="TitleBox"
+            VerticalAlignment="Center"
+            Text="{Binding Title}" />
+          <!--  одна строка статуса, пока идёт работа: ошибки — «Ошибок N», иначе ход  -->
           <Grid
             x:Name="StatusLine"
             HorizontalAlignment="Center"
+            VerticalAlignment="Center"
             Visibility="Collapsed">
             <TextBlock
               x:Name="BadgeText"
@@ -691,7 +699,7 @@
               TextTrimming="CharacterEllipsis"
               Visibility="Collapsed" />
           </Grid>
-        </StackPanel>
+        </Grid>
 
 
         <!--  справа столбиком: крестик вверху, карандаш внизу  -->
@@ -773,8 +781,9 @@
         </DataTrigger>
         <!--  рамка работы (зелёная/красная) — в стиле ярлыка WorkspaceTabStyle  -->
         <DataTrigger Binding="{Binding Status}" Value="Running">
-          <Setter TargetName="TitleBox" Property="Visibility" Value="Collapsed" />
+          <Setter TargetName="TitleBox" Property="controls:TitleSwap.Part" Value="Title" />
           <Setter TargetName="StatusLine" Property="Visibility" Value="Visible" />
+          <Setter TargetName="StatusLine" Property="controls:TitleSwap.Part" Value="Status" />
         </DataTrigger>
         <DataTrigger Binding="{Binding CanClose}" Value="False">
           <Setter TargetName="Close" Property="Visibility" Value="Collapsed" />
@@ -948,7 +957,6 @@
       Grid.Row="1"
       Padding="5.34,2,5.34,2"
       Background="Transparent"
-      PreviewMouseLeftButtonDown="OnTabStripAreaDown"
       SizeChanged="OnTabStripAreaSized"
       TextOptions.TextFormattingMode="Display"
       UseLayoutRounding="True"
@@ -980,7 +988,7 @@
             HorizontalContentAlignment="Center"
             VerticalAlignment="Stretch"
             Click="OnAddTab"
-            ToolTip="Новая вкладка (Ctrl+T или двойной щелчок по пустому месту ленты)">
+            ToolTip="Новая вкладка (Ctrl+T)">
             <ui:Button.Icon>
               <ui:SymbolIcon FontSize="14" Symbol="Add24" />
             </ui:Button.Icon>
@@ -1059,6 +1067,7 @@
           Padding="0"
           Background="Transparent"
           BorderThickness="0"
+          FocusVisualStyle="{x:Null}"
           ItemContainerStyle="{StaticResource ServerSetTabStyle}"
           ItemTemplate="{StaticResource CompactSetTemplate}"
           ItemsPanel="{StaticResource TabsPanel}"
@@ -1115,6 +1124,7 @@
           Padding="0"
           Background="Transparent"
           BorderThickness="0"
+          FocusVisualStyle="{x:Null}"
           ItemContainerStyle="{StaticResource WorkspaceTabStyle}"
           ItemTemplate="{StaticResource CompactTabTemplate}"
           ItemsPanel="{StaticResource TabsPanel}"

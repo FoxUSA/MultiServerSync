@@ -5,6 +5,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows;
+using MultiServerSync.Core;
 using MultiServerSync.Models;
 using MultiServerSync.Views.Dialogs;
 
@@ -21,8 +22,7 @@ public static class RemoteEdit
     private static readonly List<EditedFile> Files = [];
 
     /// <summary>Временная папка правок: у каждого сервера своя, внутри — по папке на путь.</summary>
-    public static string Root => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiServerSync", "edit");
+    public static string Root => Path.Combine(AppPaths.TempDir, "edit");
 
     /// <summary>Скачать (если ещё не скачан) и открыть. С выбором программы — окно «Открыть с помощью».</summary>
     public static async Task OpenAsync(RemoteSource source, FsEntry entry, bool chooseProgram)

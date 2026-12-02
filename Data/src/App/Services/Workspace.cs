@@ -3572,12 +3572,26 @@ public sealed partial class Workspace : ObservableObject
         // из мини-терминала: отчёт один, копирование и команды. Иначе второй затирал бы в буфере первый
         var together = ReportChain is not null && AppState.Current.CopyWithChain;
 
+        // звук один на копирование с командами после него — в конце команд; не пошли — здесь же, ниже
+        var chain = _afterCopyEnabled && ChainSource is not null;
+
         if (notify && !together)
         {
+            if (chain)
+            {
+                FinishSound.SkipNext(CopyBatch);
+            }
+
             AppState.Current.NotifyFinished(CopyBatch);
         }
 
-        var ran = await RunChainAsync(notifyCommands: !together);
+        // «Везде» (notify = false) сообщает сводкой, когда закончили все вкладки, — и за их команды тоже
+        var ran = await RunChainAsync(notifyCommands: notify && !together);
+
+        if (notify && !together && chain && !ran)
+        {
+            FinishSound.OnFinished(CopyBatch);
+        }
 
         // отчёт — пока разовый режим ещё стоит: по нему автокопия находит вывод мини-терминала
         if (notify && together)

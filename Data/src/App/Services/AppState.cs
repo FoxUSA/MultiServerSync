@@ -1266,7 +1266,8 @@ public sealed class AppState : ObservableObject
 
     // ── наборы серверов ────────────────────────────────────────────────────────
 
-    public ServerSet AddServerSet(bool archived = false)
+    /// <param name="how">Чем добавили — в журнал («кнопкой «+»», «Ctrl+T»…): иначе не понять, откуда взялся.</param>
+    public ServerSet AddServerSet(bool archived = false, string? how = null)
     {
         var set = new ServerSet(Guid.NewGuid().ToString("N"), NextSetTitle()) { IsArchived = archived };
 
@@ -1274,7 +1275,7 @@ public sealed class AppState : ObservableObject
         ServerSets.Add(set);
         SaveServerSets();
 
-        ActionLog.Info($"Добавлен набор серверов «{set.Title}» · всего наборов {ServerSets.Count}", null, AppSection.Servers);
+        ActionLog.Info($"Добавлен набор серверов «{set.Title}»{How(how)} · всего наборов {ServerSets.Count}", null, AppSection.Servers);
         return set;
     }
 
@@ -1443,7 +1444,8 @@ public sealed class AppState : ObservableObject
     /// Новая вкладка в открытом разделе — копирования или команды. <paramref name="archived"/> —
     /// добавили, глядя в архив: ярлык сразу там, а не в основной ленте.
     /// </summary>
-    public Workspace AddWorkspace(string? title = null, bool archived = false)
+    /// <param name="how">Чем добавили — в журнал («кнопкой «+»», «повторным запуском программы»…).</param>
+    public Workspace AddWorkspace(string? title = null, bool archived = false, string? how = null)
     {
         var tabs = Tabs;
         var source = tabs.Count > 0 ? ActiveWorkspace : null;
@@ -1507,10 +1509,12 @@ public sealed class AppState : ObservableObject
         UndoJournal.TabAdded(new TabPlace(workspace, SectionOf(workspace), tabs.IndexOf(workspace), null, -1, null, false));
 
         ActionLog.Info(workspace.IsArchived
-            ? $"Добавлена вкладка «{workspace.Title}» — в архиве · всего вкладок {tabs.Count}"
-            : $"Добавлена вкладка «{workspace.Title}» · всего вкладок {tabs.Count}", null, SectionOf(workspace), workspace);
+            ? $"Добавлена вкладка «{workspace.Title}»{How(how)} — в архиве · всего вкладок {tabs.Count}"
+            : $"Добавлена вкладка «{workspace.Title}»{How(how)} · всего вкладок {tabs.Count}", null, SectionOf(workspace), workspace);
         return workspace;
     }
+
+    private static string How(string? how) => string.IsNullOrEmpty(how) ? string.Empty : $" ({how})";
 
     /// <summary>Мини-терминал — одно окно: лишние могли остаться в файле от прежних версий.</summary>
     private static void KeepOneStep(WorkspaceState state)

@@ -3919,6 +3919,13 @@ internal sealed class LinePump(
     private bool _tailShown;
     private bool _afterCr;
 
+    /// <summary>Что показано висящей строкой и когда: строка-полоса хода обновляется на ходу, не чаще ShowTailAfter.</summary>
+    private string _tailText = string.Empty;
+    private DateTime _tailAt;
+
+    /// <summary>Когда началась незаконченная строка: перерисовка «\r» её не обнуляет.</summary>
+    private DateTime _partialSince = DateTime.MinValue;
+
     /// <summary>Незаконченная строка продолжилась после затишья — полоса хода, а не вопрос.</summary>
     private bool _resumed;
 
@@ -3970,18 +3977,38 @@ internal sealed class LinePump(
         }
     }
 
-    /// <summary>Показывает незаконченную строку, если на ней всё затихло.</summary>
+    /// <summary>
+    /// Показывает незаконченную строку: затихла — сразу; перерисовывается на месте (крутилка, полоса хода
+    /// через «\r») — раз в ShowTailAfter, как она выглядит сейчас.
+    /// </summary>
     public void Tick()
     {
         lock (_lock)
         {
-            if (_tailShown || _partial.Length == 0 || LooksLikeJob() || DateTime.UtcNow - _lastData < ShowTailAfter)
+            if (_partial.Length == 0 || LooksLikeJob())
+            {
+                return;
+            }
+
+            var now = DateTime.UtcNow;
+            var text = _partial.ToString();
+
+            if (_tailShown)
+            {
+                if (text == _tailText || now - _tailAt < ShowTailAfter)
+                {
+                    return;
+                }
+            }
+            else if (now - _lastData < ShowTailAfter && now - _partialSince < ShowTailAfter)
             {
                 return;
             }
 
             _tailShown = true;
-            onTail?.Invoke(_partial.ToString());
+            _tailText = text;
+            _tailAt = now;
+            onTail?.Invoke(text);
         }
     }
 
@@ -4050,8 +4077,14 @@ internal sealed class LinePump(
 
                     if (c == '\n')
                     {
+                        // «\r\n» — обычный конец строки
+                        EmitLine();
                         continue;
                     }
+
+                    // одиночный «\r» — как в терминале: строка рисуется заново поверх (крутилка, полоса
+                    // хода, проценты). В вывод уходит только то, чем она кончится
+                    _partial.Clear();
                 }
 
                 if (c == '\n')
@@ -4060,11 +4093,15 @@ internal sealed class LinePump(
                 }
                 else if (c == '\r')
                 {
-                    EmitLine();
                     _afterCr = true;
                 }
                 else
                 {
+                    if (_partialSince == DateTime.MinValue)
+                    {
+                        _partialSince = now;
+                    }
+
                     _partial.Append(c);
                 }
             }
@@ -4076,10 +4113,12 @@ internal sealed class LinePump(
         var line = _partial.ToString();
         _partial.Clear();
         _resumed = false;
+        _partialSince = DateTime.MinValue;
 
         if (_tailShown)
         {
             _tailShown = false;
+            _tailText = string.Empty;
             onTail?.Invoke(string.Empty);
         }
 

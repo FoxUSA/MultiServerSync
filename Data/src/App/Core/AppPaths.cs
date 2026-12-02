@@ -67,6 +67,12 @@ public static class AppPaths
     /// <summary>Отметка готовности: пока файла нет, лаунчер обновление не применяет.</summary>
     public static string StagedMarkerFile => Path.Combine(StagedDir, "update.json");
 
+    /// <summary>
+    /// Временное программы — правки файлов сервера, логи для буфера, скрипты PowerShell. Тоже в UserData:
+    /// внешних папок (Temp, AppData) программа не трогает.
+    /// </summary>
+    public static string TempDir => Path.Combine(UserDataDir, "temp");
+
     public static string ServersFile => Path.Combine(UserDataDir, "servers.json");
 
     /// <summary>Вкладки раздела «Серверы» — наборы серверов. Сами серверы лежат в servers.json.</summary>

@@ -98,7 +98,7 @@ public partial class MainWindow : FluentWindow
         };
 
         InputBindings.Add(new KeyBinding(
-            new Core.RelayCommand(_ => AddTab()), Key.T, ModifierKeys.Control));
+            new Core.RelayCommand(_ => AddTab("Ctrl+T")), Key.T, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(
             new Core.RelayCommand(_ => CloseCurrentTab()), Key.W, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(
@@ -613,23 +613,19 @@ public partial class MainWindow : FluentWindow
     /// <summary>Тема программы по настройке. Всё про темы — в <see cref="Core.AppTheme"/>.</summary>
     public static void ApplyTheme(string theme) => Core.AppTheme.Apply(theme);
 
-    /// <summary>Повторный запуск программы: вместо второго окна — ещё одна вкладка в этом.</summary>
-    public void OpenWorkspaceFromNewInstance()
+    /// <summary>Повторный запуск программы: вместо второго окна — показать это. Вкладки — только «+» и Ctrl+T.</summary>
+    public void ShowFromNewInstance() => ShowFromTray();
+
+    private void AddWorkspace(bool archived = false, string? how = null)
     {
-        // окно могло быть спрятано в трей
-        ShowFromTray();
-        AddWorkspace();
+        State.ActiveWorkspace = State.AddWorkspace(archived: archived, how: how);
     }
 
-    private void AddWorkspace(bool archived = false)
-    {
-        State.ActiveWorkspace = State.AddWorkspace(archived: archived);
-    }
-
-    private void OnAddTab(object sender, RoutedEventArgs e) => AddTab();
+    private void OnAddTab(object sender, RoutedEventArgs e) => AddTab("кнопкой «+»");
 
     /// <summary>Плюс и Ctrl+T добавляют вкладку того раздела, который открыт, — в ту ленту, что на экране.</summary>
-    private void AddTab()
+    /// <param name="how">Чем добавили — в журнал.</param>
+    private void AddTab(string how)
     {
         // на ленте только личная вкладка, «+» и архива нет
         if (_personalShown is not null)
@@ -639,11 +635,11 @@ public partial class MainWindow : FluentWindow
 
         if (State.ShowsServerSetTabs)
         {
-            State.ActiveServerSet = State.AddServerSet(archived: _setArchiveMode);
+            State.ActiveServerSet = State.AddServerSet(archived: _setArchiveMode, how: how);
         }
         else if (State.ShowsWorkspaceTabs)
         {
-            AddWorkspace(_archiveMode);
+            AddWorkspace(_archiveMode, how);
         }
     }
 
@@ -698,7 +694,7 @@ public partial class MainWindow : FluentWindow
         var count = set.Rows.Count;
         var what = count == 0
             ? "В нём нет серверов."
-            : $"Вместе с ним будет удалён список серверов ({count}). Восстановить его будет нельзя.";
+            : $"Вместе с ним будет удалён список серверов ({count}). Вернуть набор можно стрелкой отмены (Ctrl+Z), пока программа не закрыта.";
 
         if (ConfirmDialog.Ask(this, $"Закрыть набор «{set.Title}»?", what, "Закрыть набор"))
         {
@@ -1943,18 +1939,6 @@ public partial class MainWindow : FluentWindow
 
         e.Handled = true;
         OnArchiveClick(ArchiveButton, e);
-    }
-
-    /// <summary>Двойной щелчок по пустому месту ленты — новая вкладка, как «+».</summary>
-    private void OnTabStripAreaDown(object sender, MouseButtonEventArgs e)
-    {
-        if (!IsEmptyDoubleClick(e))
-        {
-            return;
-        }
-
-        e.Handled = true;
-        AddTab();
     }
 
     /// <summary>Второй щелчок мимо ярлыков и кнопок.</summary>

@@ -287,8 +287,11 @@ internal sealed class ConPtyProcess : IDisposable
 }
 
 /// <summary>
-/// Вывод консоли без кодов терминала: цвет, курсор, заголовок окна вырезаются, сдвиг курсора вправо
-/// становится пробелами (так консоль передаёт пробелы посреди строки). Остаются текст и переводы строк.
+/// Вывод консоли без кодов терминала — построчно, как его видно в окне консоли. Цвет, заголовок окна
+/// и прочее вырезаются. Строка, где курсор, держится целиком: возврат курсора («\r», «\b», сдвиг влево,
+/// прыжок по строке) и стирание перерисовывают её, как в терминале, — крутилка и полоса хода не плодят
+/// строк и не склеиваются в одну (28.11, winget). Дописанное в конец уходит потоком сразу; перерисованная
+/// строка — «\r» и вся строка заново: <see cref="LinePump"/> понимает одиночный «\r» как «нарисовать заново».
 /// </summary>
 internal sealed class VtCleanStream(Stream inner) : Stream
 {
@@ -304,12 +307,31 @@ internal sealed class VtCleanStream(Stream inner) : Stream
         ControlEscape,
     }
 
+    private static readonly byte[] Space = [(byte)' '];
+
     private State _state;
     private readonly StringBuilder _params = new();
 
-    /// <summary>Где курсор на экране консоли: пустые строки она передаёт прыжком курсора вниз, а не переводом строки.</summary>
+    /// <summary>Строка экрана, где курсор: пустые строки консоль передаёт прыжком курсора вниз, а не переводом строки.</summary>
     private int _row = 1;
+
+    /// <summary>Строка экрана, которую собираем. Выше — уже ушедшие в вывод: их перерисовку не повторить.</summary>
+    private int _lineRow = 1;
+
     private int _column = 1;
+
+    /// <summary>Собираемая строка: ячейка — одна буква (её байты UTF-8).</summary>
+    private readonly List<byte[]> _cells = [];
+
+    /// <summary>Сколько ячеек ушло потоком как есть; -1 — ушло не то, что в ячейках.</summary>
+    private int _sent;
+
+    /// <summary>Строка изменилась не дописыванием в конец: перед следующим выводом послать её заново.</summary>
+    private bool _dirty;
+
+    private readonly List<byte> _char = [];
+    private int _charNeed;
+
     private readonly Queue<byte> _ready = new();
     private long _lastData = DateTime.MinValue.Ticks;
 
@@ -339,7 +361,14 @@ internal sealed class VtCleanStream(Stream inner) : Stream
 
             if (read == 0)
             {
-                return 0;
+                Flush(final: true);
+
+                if (_ready.Count == 0)
+                {
+                    return 0;
+                }
+
+                break;
             }
 
             Interlocked.Exchange(ref _lastData, DateTime.UtcNow.Ticks);
@@ -348,6 +377,9 @@ internal sealed class VtCleanStream(Stream inner) : Stream
             {
                 Feed(raw[i]);
             }
+
+            // перерисованная строка — сразу, чтобы висящая строка в журнале шла за ней на ходу
+            Flush(final: false);
         }
 
         var n = 0;
@@ -369,24 +401,21 @@ internal sealed class VtCleanStream(Stream inner) : Stream
                 {
                     _state = State.Escape;
                 }
+                else if (b == (byte)'\n')
+                {
+                    NewLine();
+                }
+                else if (b == (byte)'\r')
+                {
+                    _column = 1;
+                }
+                else if (b == 0x08)
+                {
+                    _column = Math.Max(1, _column - 1);
+                }
                 else if (b != 0x07)
                 {
-                    _ready.Enqueue(b);
-
-                    if (b == (byte)'\n')
-                    {
-                        // внизу экрана консоль прокручивает его — курсор остаётся на последней строке
-                        _row = Math.Min(_row + 1, ConPtyProcess.Height);
-                    }
-                    else if (b == (byte)'\r')
-                    {
-                        _column = 1;
-                    }
-                    else if (b is < 0x80 or >= 0xC0)
-                    {
-                        // буква, а не продолжение многобайтной в UTF-8
-                        _column++;
-                    }
+                    Byte(b);
                 }
 
                 break;
@@ -407,44 +436,7 @@ internal sealed class VtCleanStream(Stream inner) : Stream
             case State.Csi:
                 if (b is >= 0x40 and <= 0x7E)
                 {
-                    // сдвиг курсора вправо — пробелы; прыжок на строку ниже — переводы строк (так консоль
-                    // передаёт пустые строки); остальное (цвет, прыжки вверх, очистка) не нужно
-                    if (b == (byte)'C')
-                    {
-                        Spaces(Number(_params.ToString(), 1));
-                    }
-                    else if (b is (byte)'H' or (byte)'f')
-                    {
-                        var parts = _params.ToString().Split(';');
-                        var row = Number(parts[0], 1);
-                        var column = Number(parts.Length > 1 ? parts[1] : string.Empty, 1);
-
-                        if (row > _row)
-                        {
-                            for (var i = 0; i < Math.Min(row - _row, 1000); i++)
-                            {
-                                _ready.Enqueue((byte)'\r');
-                                _ready.Enqueue((byte)'\n');
-                            }
-
-                            _row = row;
-                            _column = 1;
-                        }
-                        else if (row < _row)
-                        {
-                            // перерисовка выше по экрану — в построчном выводе её не повторить
-                            _row = row;
-                            _column = column;
-                            _state = State.Text;
-                            break;
-                        }
-
-                        if (column > _column)
-                        {
-                            Spaces(column - _column);
-                        }
-                    }
-
+                    Csi((char)b, _params.ToString());
                     _state = State.Text;
                 }
                 else
@@ -488,18 +480,277 @@ internal sealed class VtCleanStream(Stream inner) : Stream
         }
     }
 
-    private static int Number(string text, int fallback) =>
-        int.TryParse(text, out var parsed) && parsed > 0 ? parsed : fallback;
-
-    private void Spaces(int count)
+    /// <summary>Курсор и стирание — то, что меняет видимый текст; цвет и прочее не нужны.</summary>
+    private void Csi(char final, string args)
     {
-        for (var i = 0; i < Math.Min(count, 1000); i++)
+        var parts = args.TrimStart('?', '>', '=').Split(';');
+        var n = Number(parts[0], 1);
+
+        switch (final)
         {
-            _ready.Enqueue((byte)' ');
+            case 'C':
+                _column += Math.Min(n, 1000);
+                break;
+
+            case 'D':
+                _column = Math.Max(1, _column - n);
+                break;
+
+            case 'G' or '`':
+                _column = Math.Min(n, 1000);
+                break;
+
+            case 'A':
+                _row = Math.Max(1, _row - n);
+                break;
+
+            case 'B':
+                MoveRow(_row + n);
+                break;
+
+            case 'E':
+                MoveRow(_row + n);
+                _column = 1;
+                break;
+
+            case 'F':
+                _row = Math.Max(1, _row - n);
+                _column = 1;
+                break;
+
+            case 'd':
+                MoveRow(n);
+                break;
+
+            case 'H' or 'f':
+                MoveRow(n);
+                _column = Math.Min(Number(parts.Length > 1 ? parts[1] : string.Empty, 1), 1000);
+                break;
+
+            case 'K' when _row == _lineRow:
+                EraseLine(Number(parts[0], 0));
+                break;
+
+            case 'X' when _row == _lineRow:
+                for (var i = _column - 1; i < Math.Min(_cells.Count, _column - 1 + n); i++)
+                {
+                    Change(i, Space);
+                }
+
+                break;
+
+            case 'P' when _row == _lineRow && _column - 1 < _cells.Count:
+                _cells.RemoveRange(_column - 1, Math.Min(n, _cells.Count - (_column - 1)));
+                _dirty = true;
+                break;
+
+            case '@' when _row == _lineRow && _column - 1 < _cells.Count:
+                _cells.InsertRange(_column - 1, Enumerable.Repeat(Space, Math.Min(n, 1000)));
+                _dirty = true;
+                break;
+
+            case 'J' when Number(parts[0], 0) >= 2:
+                // экран очистили (cls): начатая строка кончилась, дальше рисуют сверху
+                if (_cells.Count > 0)
+                {
+                    NewLine();
+                }
+
+                _row = _lineRow = 1;
+                _column = 1;
+                break;
+        }
+    }
+
+    /// <summary>Курсор на строку экрана: ниже собираемой — та кончилась, пустые между ними — пустыми строками.</summary>
+    private void MoveRow(int row)
+    {
+        if (row <= _lineRow)
+        {
+            _row = Math.Max(1, row);
+            return;
         }
 
-        _column += Math.Min(count, 1000);
+        _row = _lineRow;
+
+        for (var guard = 0; _lineRow < row && guard < 1000; guard++)
+        {
+            var before = _lineRow;
+            NewLine();
+
+            // внизу экрана консоль прокручивает его — строка курсора остаётся последней
+            if (_lineRow == before)
+            {
+                break;
+            }
+        }
     }
+
+    private void EraseLine(int mode)
+    {
+        var at = Math.Min(_column - 1, _cells.Count);
+
+        if (mode == 0)
+        {
+            if (at < _cells.Count)
+            {
+                _cells.RemoveRange(at, _cells.Count - at);
+                _dirty = true;
+            }
+        }
+        else if (mode == 1)
+        {
+            for (var i = 0; i < Math.Min(_column, _cells.Count); i++)
+            {
+                Change(i, Space);
+            }
+        }
+        else if (_cells.Count > 0)
+        {
+            _cells.Clear();
+            _dirty = true;
+        }
+    }
+
+    /// <summary>Байт текста: буквы UTF-8 собираются целиком, потом встают в ячейку под курсором.</summary>
+    private void Byte(byte b)
+    {
+        if (b is >= 0x80 and < 0xC0)
+        {
+            if (_charNeed > 0)
+            {
+                _char.Add(b);
+
+                if (--_charNeed == 0)
+                {
+                    Put([.. _char]);
+                }
+            }
+
+            return;
+        }
+
+        _char.Clear();
+        _char.Add(b);
+        _charNeed = b < 0x80 ? 0 : b < 0xE0 ? 1 : b < 0xF0 ? 2 : 3;
+
+        if (_charNeed == 0)
+        {
+            Put([.. _char]);
+        }
+    }
+
+    private void Put(byte[] letter)
+    {
+        // курсор выше собираемой строки — перерисовка уже ушедшего: в построчном выводе её не повторить
+        if (_row == _lineRow)
+        {
+            var i = _column - 1;
+
+            if (i < _cells.Count)
+            {
+                Change(i, letter);
+            }
+            else
+            {
+                while (_cells.Count < i)
+                {
+                    Append(Space);
+                }
+
+                Append(letter);
+            }
+        }
+
+        _column++;
+    }
+
+    private void Change(int i, byte[] letter)
+    {
+        if (!_cells[i].AsSpan().SequenceEqual(letter))
+        {
+            _cells[i] = letter;
+            _dirty = true;
+        }
+    }
+
+    /// <summary>Дописывание в конец: строка не перерисовывалась — уходит потоком сразу.</summary>
+    private void Append(byte[] letter)
+    {
+        if (!_dirty && _sent == _cells.Count)
+        {
+            foreach (var b in letter)
+            {
+                _ready.Enqueue(b);
+            }
+
+            _sent++;
+        }
+        else
+        {
+            _dirty = true;
+        }
+
+        _cells.Add(letter);
+    }
+
+    private void NewLine()
+    {
+        Flush(final: false);
+        _ready.Enqueue((byte)'\n');
+        _cells.Clear();
+        _sent = 0;
+        _dirty = false;
+        _column = 1;
+        _row = _lineRow = Math.Min(_lineRow + 1, ConPtyProcess.Height);
+    }
+
+    /// <summary>Перерисованная строка — «\r» и она вся заново, без хвостовых пробелов.</summary>
+    private void Flush(bool final)
+    {
+        if (!_dirty)
+        {
+            return;
+        }
+
+        _dirty = false;
+
+        var end = _cells.Count;
+
+        while (end > 0 && _cells[end - 1] is [(byte)' '])
+        {
+            end--;
+        }
+
+        _ready.Enqueue((byte)'\r');
+
+        if (end == 0)
+        {
+            // пустая строка: одиночный «\r» без буквы за ним LinePump принял бы за конец прежней
+            _ready.Enqueue((byte)' ');
+            _sent = -1;
+            return;
+        }
+
+        for (var i = 0; i < end; i++)
+        {
+            foreach (var b in _cells[i])
+            {
+                _ready.Enqueue(b);
+            }
+        }
+
+        _sent = end;
+
+        // вывод кончился посреди перерисовки — строку закрыть: «\r» в конце потока ничего бы не дорисовал
+        if (final)
+        {
+            _ready.Enqueue((byte)'\n');
+        }
+    }
+
+    private static int Number(string text, int fallback) =>
+        int.TryParse(text, out var parsed) && parsed >= 0 ? (parsed == 0 && fallback > 0 ? fallback : parsed) : fallback;
 
     public override bool CanRead => true;
     public override bool CanSeek => false;

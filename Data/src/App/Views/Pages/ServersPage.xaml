@@ -40,6 +40,12 @@
         Icon="{ui:SymbolIcon Add24}" />
       <ui:Button
         Margin="0,0,4,4"
+        Click="OnImport"
+        Content="Импортировать"
+        Icon="{ui:SymbolIcon ArrowImport24}"
+        ToolTip="Серверы из ~/.ssh/config, PuTTY и WinSCP — в набор выбранной таблицы, без паролей" />
+      <ui:Button
+        Margin="0,0,4,4"
         Click="OnTest"
         Content="Проверить связь"
         Icon="{ui:SymbolIcon PlugConnected24}" />

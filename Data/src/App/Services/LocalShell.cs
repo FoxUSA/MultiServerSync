@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using MultiServerSync.Core;
 using MultiServerSync.Models;
 
 namespace MultiServerSync.Services;
@@ -121,7 +122,9 @@ public static class LocalShell
     /// </summary>
     internal static (string CommandLine, string File, string Directory) Prepare(string script)
     {
-        var file = Path.Combine(Path.GetTempPath(), "mss-" + Guid.NewGuid().ToString("N") + ".ps1");
+        var dir = Path.Combine(AppPaths.TempDir, "shell");
+        Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, "mss-" + Guid.NewGuid().ToString("N") + ".ps1");
         var prologue =
             "[Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)\r\n"
             + "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\r\n"

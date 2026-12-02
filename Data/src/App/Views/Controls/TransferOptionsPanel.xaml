@@ -40,13 +40,16 @@
 
   <Border
     x:Name="Frame"
-    Padding="12,8"
+    Padding="12,0,12,8"
     Background="Transparent"
     BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
     BorderThickness="1"
     CornerRadius="4">
+    <!--  верхний отступ — у строки заголовка, а не у рамки: блоку не хватило высоты хоть на долю точки —
+          WPF режет содержимое по краю этой StackPanel, и свитч «Незалитые», который в заголовке выступает
+          вверх на 2,5 точки, оставался без макушки. Так выступ лежит внутри StackPanel  -->
     <StackPanel>
-      <Grid x:Name="HeaderRow" Margin="0,0,0,4">
+      <Grid x:Name="HeaderRow" Margin="0,8,0,4">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" />

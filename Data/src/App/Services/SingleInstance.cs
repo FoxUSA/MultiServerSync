@@ -5,11 +5,13 @@ namespace MultiServerSync.Services;
 
 /// <summary>
 /// Одна программа — одно окно. Повторный запуск не открывает второе окно, а просит
-/// уже работающее добавить вкладку: как новый рабочий стол в Windows.
+/// уже работающее показаться (из трея — тоже). Вкладку он не добавляет: ярлык жмут, чтобы
+/// достать окно, и лишние «Вкладка N» копились сами (27.11).
 /// </summary>
 public static class SingleInstance
 {
-    private const string NewTabMessage = "new-tab";
+    /// <summary>Слово прежнее: так его понимает и уже запущенная копия старой версии.</summary>
+    private const string ShowMessage = "new-tab";
 
     private static readonly string Key =
         "MultiServerSync." + Environment.UserName.Replace('\\', '_').Replace(' ', '_');
@@ -30,8 +32,8 @@ public static class SingleInstance
         return created;
     }
 
-    /// <summary>Просит уже работающую копию открыть новую вкладку. Несколько попыток: она могла ещё стартовать.</summary>
-    public static bool SignalNewTab(int attempts = 3)
+    /// <summary>Просит уже работающую копию показать окно. Несколько попыток: она могла ещё стартовать.</summary>
+    public static bool SignalShow(int attempts = 3)
     {
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
@@ -41,7 +43,7 @@ public static class SingleInstance
                 client.Connect(2000);
 
                 using var writer = new StreamWriter(client) { AutoFlush = true };
-                writer.WriteLine(NewTabMessage);
+                writer.WriteLine(ShowMessage);
                 return true;
             }
             catch when (attempt < attempts)
@@ -58,9 +60,9 @@ public static class SingleInstance
     }
 
     /// <summary>Слушает запросы от новых копий программы. Обработчик вызывается из фонового потока.</summary>
-    public static void StartListener(Action onNewTab)
+    public static void StartListener(Action onShow)
     {
-        var thread = new Thread(() => Listen(onNewTab))
+        var thread = new Thread(() => Listen(onShow))
         {
             IsBackground = true,
             Name = "control-servers-new-tab",
@@ -69,7 +71,7 @@ public static class SingleInstance
         thread.Start();
     }
 
-    private static void Listen(Action onNewTab)
+    private static void Listen(Action onShow)
     {
         while (true)
         {
@@ -82,9 +84,9 @@ public static class SingleInstance
 
                 using var reader = new StreamReader(server);
 
-                if (string.Equals(reader.ReadLine()?.Trim(), NewTabMessage, StringComparison.Ordinal))
+                if (string.Equals(reader.ReadLine()?.Trim(), ShowMessage, StringComparison.Ordinal))
                 {
-                    onNewTab();
+                    onShow();
                 }
             }
             catch

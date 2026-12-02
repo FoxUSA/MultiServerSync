@@ -1131,6 +1131,9 @@ public partial class FilePane : UserControl
                 _rows.Add(new PaneRow(item, source.IsRemote));
             }
 
+            // маска могла стоять до прихода строк (восстановили вкладку): раскладку выбрать по ним
+            _mask = PickMask(FileMaskBox.Text);
+
             _view = new ListCollectionView(_rows)
             {
                 CustomSort = new RowOrder(_state.SortKey, _state.SortDescending),
@@ -1261,6 +1264,11 @@ public partial class FilePane : UserControl
         var picked = List.SelectedItems.OfType<PaneRow>().Where(r => !r.IsParent).ToList();
 
         var text = shown == all ? $"элементов: {all}" : $"показано {shown} из {all}";
+
+        if (!NameMask.IsEmpty(_mask) && _mask != FileMaskBox.Text)
+        {
+            text += $" · по маске «{_mask}»";
+        }
 
         if (picked.Count > 0)
         {
@@ -1437,12 +1445,32 @@ public partial class FilePane : UserControl
 
     // ── маски ─────────────────────────────────────────────────────────────────
 
+    /// <summary>Маска, по которой фильтруется список: набранная или она же в другой раскладке.</summary>
+    private string _mask = string.Empty;
+
     private bool FileFilter(object row) =>
-        row is not PaneRow item || item.IsParent || NameMask.Matches(item.Name, FileMaskBox.Text);
+        row is not PaneRow item || item.IsParent || NameMask.Matches(item.Name, _mask);
+
+    /// <summary>
+    /// Набранная маска, а если по ней в папке пусто, но в другой раскладке что-то есть, — она
+    /// («тпштч» → «nginx»): переключать язык туда-обратно не нужно.
+    /// </summary>
+    private string PickMask(string typed)
+    {
+        if (NameMask.IsEmpty(typed) || _rows.Any(r => !r.IsParent && NameMask.Matches(r.Name, typed)))
+        {
+            return typed;
+        }
+
+        return KeyboardLayout.Swap(typed) is { } swapped && _rows.Any(r => !r.IsParent && NameMask.Matches(r.Name, swapped))
+            ? swapped
+            : typed;
+    }
 
     private void OnFileMaskChanged(object sender, TextChangedEventArgs e)
     {
         FileMaskClear.Visibility = NameMask.IsEmpty(FileMaskBox.Text) ? Visibility.Collapsed : Visibility.Visible;
+        _mask = PickMask(FileMaskBox.Text);
 
         // маска прячет строки, но не снимает выбор: сняли маску — отмеченное снова отмечено
         _selectionHold++;
@@ -1522,6 +1550,18 @@ public partial class FilePane : UserControl
         {
             var found = await source.FindFoldersAsync(root, mask, depth: 6, limit: 2000, cts.Token);
 
+            // ничего — тот же текст в другой раскладке («тпштч» → «nginx»)
+            if (found.Count == 0 && !cts.IsCancellationRequested && root == _current && KeyboardLayout.Swap(mask) is { } swapped)
+            {
+                var other = await source.FindFoldersAsync(root, swapped, depth: 6, limit: 2000, cts.Token);
+
+                if (other.Count > 0)
+                {
+                    found = other;
+                    mask = swapped;
+                }
+            }
+
             if (cts.IsCancellationRequested || root != _current)
             {
                 return;
@@ -1540,7 +1580,9 @@ public partial class FilePane : UserControl
             }
 
             var seconds = (DateTime.Now - started).TotalSeconds;
-            StatusText.Text = $"найдено папок: {rows.Count}{(rows.Count >= 2000 ? " (показаны первые 2000)" : string.Empty)} за {seconds:0.0} с · Enter — перейти";
+            StatusText.Text = $"найдено папок: {rows.Count}{(rows.Count >= 2000 ? " (показаны первые 2000)" : string.Empty)}"
+                + (mask != FolderMaskBox.Text ? $" по «{mask}»" : string.Empty)
+                + $" за {seconds:0.0} с · Enter — перейти";
         }
         catch (OperationCanceledException)
         {
@@ -2627,7 +2669,9 @@ public partial class FilePane : UserControl
         _typedAt = DateTime.Now;
 
         var rows = _view.Cast<PaneRow>().Where(r => !r.IsParent).ToList();
-        var hit = rows.FirstOrDefault(r => r.Name.StartsWith(_typed, StringComparison.CurrentCultureIgnoreCase));
+        var other = KeyboardLayout.Swap(_typed);
+        var hit = rows.FirstOrDefault(r => r.Name.StartsWith(_typed, StringComparison.CurrentCultureIgnoreCase))
+            ?? (other is null ? null : rows.FirstOrDefault(r => r.Name.StartsWith(other, StringComparison.CurrentCultureIgnoreCase)));
 
         if (hit is not null)
         {

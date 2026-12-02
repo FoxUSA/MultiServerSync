@@ -129,6 +129,49 @@ public partial class ServersPage : Page
             [$"пользователь: {entry.User}", $"адрес: {entry.Host}:{entry.Port}"]);
     }
 
+    /// <summary>
+    /// Серверы из ~/.ssh/config, PuTTY и WinSCP — в набор выбранной таблицы, без отметок на вкладках
+    /// и без паролей (их там либо нет, либо они лишь спрятаны — см. <see cref="ServerImport"/>).
+    /// </summary>
+    private void OnImport(object sender, RoutedEventArgs e)
+    {
+        var set = Set;
+        var found = ServerImport.FindAll();
+
+        if (found.Count == 0)
+        {
+            AppLog.Hint("Импортировать нечего: в ~/.ssh/config, PuTTY и WinSCP серверов не найдено.", LogLevel.Warning);
+            return;
+        }
+
+        var picked = ImportServersDialog.Ask(Window.GetWindow(this), found, set.Title);
+        if (picked is null || picked.Count == 0)
+        {
+            return;
+        }
+
+        var added = picked
+            .Select(c => new ServerEntry
+            {
+                Name = c.Name,
+                Host = c.Host,
+                Port = c.Port,
+                User = c.User,
+                KeyPath = c.KeyPath,
+                SetId = set.Id,
+            })
+            .ToList();
+
+        foreach (var entry in added)
+        {
+            AppState.Current.Servers.Add(entry);
+        }
+
+        AppState.Current.SaveServers();
+        ActionLog.Success($"Импортировано серверов в набор «{set.Title}»: {added.Count}", null, AppSection.Servers, null,
+            picked.Select(c => $"{c.Name} — {c.User}@{c.Address} ({c.Source})"));
+    }
+
     private void OnEdit(object sender, RoutedEventArgs e) => EditSelected(PickedGrid);
 
     private void OnGridDoubleClick(object sender, MouseButtonEventArgs e)

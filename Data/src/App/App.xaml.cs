@@ -50,13 +50,13 @@ public partial class App : Application
         // замер запуска по этапам — в отладочный журнал, чтобы видеть, на что уходят секунды
         var startup = StartupTiming.Begin();
 
-        // повторный запуск не открывает второе окно: работающая копия добавляет вкладку
+        // повторный запуск не открывает второе окно: работающая копия показывает своё
         if (!SingleInstance.TryBecomePrimary())
         {
-            if (!SingleInstance.SignalNewTab())
+            if (!SingleInstance.SignalShow())
             {
                 MessageBox.Show(
-                    "Программа уже запущена, но не отвечает на запрос новой вкладки.\n"
+                    "Программа уже запущена, но не отвечает на запрос показать окно.\n"
                     + "Закройте её через диспетчер задач и запустите заново.",
                     AppVersion.ProductName,
                     MessageBoxButton.OK,
@@ -140,7 +140,7 @@ public partial class App : Application
         window.Show();
 
         SingleInstance.StartListener(() =>
-            window.Dispatcher.BeginInvoke(new Action(window.OpenWorkspaceFromNewInstance)));
+            window.Dispatcher.BeginInvoke(new Action(window.ShowFromNewInstance)));
 
         // при каждом запуске спрашиваем byfox.dev о новой версии: если есть — кнопка в шапке
         _ = UpdateService.CheckOnStartupAsync();

@@ -96,6 +96,9 @@ public sealed class MonitorWindowState
     public double Height { get; set; }
 
     public bool Maximized { get; set; }
+
+    /// <summary>Булавка в шапке: окно поверх всех окон.</summary>
+    public bool Pinned { get; set; }
 }
 
 public sealed class AppSettings
